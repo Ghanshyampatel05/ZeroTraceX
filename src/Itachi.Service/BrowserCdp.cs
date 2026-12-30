@@ -49,33 +49,49 @@ public static class BrowserCdp
 
     static async Task<JsonNode?> Send(Tab tab, string method, object @params, CancellationToken c)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(c);
+        limit.CancelAfter(TimeSpan.FromSeconds(15));
         using var ws = new ClientWebSocket();
-        await ws.ConnectAsync(new Uri(tab.WsUrl), c);
-        var payload = JsonSerializer.Serialize(new { id = 1, method, @params });
-        await ws.SendAsync(Encoding.UTF8.GetBytes(payload), WebSocketMessageType.Text, true, c);
-
-        var buf = new byte[64 * 1024];
-        using var ms = new MemoryStream();
-        while (ws.State == WebSocketState.Open)
+        try
         {
-            ms.SetLength(0);
-            WebSocketReceiveResult res;
-            do
-            {
-                res = await ws.ReceiveAsync(buf, c);
-                if (res.MessageType == WebSocketMessageType.Close) return null;
-                ms.Write(buf, 0, res.Count);
-            } while (!res.EndOfMessage);
+            await ws.ConnectAsync(new Uri(tab.WsUrl), limit.Token);
+            var payload = JsonSerializer.Serialize(new { id = 1, method, @params });
+            await ws.SendAsync(Encoding.UTF8.GetBytes(payload), WebSocketMessageType.Text, true, limit.Token);
 
-            var node = JsonNode.Parse(Encoding.UTF8.GetString(ms.ToArray()));
-            if (node?["id"]?.GetValue<int>() == 1)
+            var buf = new byte[64 * 1024];
+            using var ms = new MemoryStream();
+            while (ws.State == WebSocketState.Open)
             {
-                if (node["error"] is { } err)
-                    throw new InvalidOperationException(err["message"]?.GetValue<string>() ?? "CDP error.");
-                return node["result"];
+                ms.SetLength(0);
+                WebSocketReceiveResult res;
+                do
+                {
+                    res = await ws.ReceiveAsync(buf, limit.Token);
+                    if (res.MessageType == WebSocketMessageType.Close) return null;
+                    ms.Write(buf, 0, res.Count);
+                } while (!res.EndOfMessage);
+
+                JsonNode? node;
+                try { node = JsonNode.Parse(Encoding.UTF8.GetString(ms.ToArray())); }
+                catch (JsonException) { continue; }
+                if (node?["id"] is { } idNode && int.TryParse(idNode.ToString(), out var id) && id == 1)
+                {
+                    if (node["error"] is { } err)
+                        throw new InvalidOperationException(err["message"]?.ToString() ?? "CDP error.");
+                    return node["result"];
+                }
             }
+            return null;
         }
-        return null;
+        catch (OperationCanceledException) when (!c.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Chrome/Edge CDP timed out after 15s on {method}.");
+        }
+        finally
+        {
+            if (ws.State == WebSocketState.Open)
+                try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None); } catch { }
+        }
     }
 
     static async Task<string> Eval(Tab tab, string js, CancellationToken c)

@@ -14,7 +14,7 @@ public static partial class ShellTool
 {
     const int MaxChars = 6000;
 
-    [GeneratedRegex(@"(?i)(?:format-volume|format\s+[a-z]:|diskpart|bcdedit|cipher\s+/w|reg\s+delete\s+hklm|vssadmin\s+delete|wevtutil\s+cl|takeown|icacls.*/grant|clear-recyclebin|remove-item.{0,80}(?:c:\\|c:/|windows|system32|program files).*-(?:recurse|r)|(?:iex|invoke-expression).{0,40}(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|curl|wget)|net\s+user|stop-computer|restart-computer)")]
+    [GeneratedRegex(@"(?i)(?:\bformat-volume\b|\bformat\s+[a-z]:|\bdiskpart\b|\bbcdedit\b|\bcipher\s+/w|\breg\s+delete\s+hklm|\bvssadmin\s+delete|\bwevtutil\s+cl|\btakeown\b|\bicacls\b.*/grant|\bclear-recyclebin\b|\bremove-item\b.{0,80}(?:c:\\|c:/|windows|system32|program files).*-(?:recurse|r)\b|\b(?:iex|invoke-expression)\b.{0,40}(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|curl|wget)|\bnet\s+user\b|\bstop-computer\b|\brestart-computer\b)")]
     private static partial Regex Dangerous();
 
     public static string? BlockedReason(string command)

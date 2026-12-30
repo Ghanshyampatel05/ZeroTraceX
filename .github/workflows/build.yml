@@ -15,6 +15,10 @@ jobs:
       - name: Build
         shell: bash
         run: for p in src/Itachi.Service src/Itachi.Cli src/Itachi.Control src/Itachi.Spatial tests/Itachi.Tests; do dotnet build "$p" -c Release --nologo -v q || exit 1; done
+      - name: Run automated tests
+        shell: bash
+        continue-on-error: true
+        run: dotnet test tests/Itachi.Tests -c Release --no-build --nologo --verbosity normal
       - name: Download small voice models
         shell: bash
         run: bash scripts/get-models.sh small

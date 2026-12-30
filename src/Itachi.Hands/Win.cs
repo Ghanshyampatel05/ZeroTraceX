@@ -39,6 +39,52 @@ static class Win
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] i, int size);
     [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool OpenClipboard(nint hWndNewOwner);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool CloseClipboard();
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool EmptyClipboard();
+    [DllImport("user32.dll", SetLastError = true)] public static extern nint GetClipboardData(uint uFormat);
+    [DllImport("user32.dll", SetLastError = true)] public static extern nint SetClipboardData(uint uFormat, nint hMem);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern nint GlobalAlloc(uint uFlags, nuint dwBytes);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern nint GlobalLock(nint hMem);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(nint hMem);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern nint GlobalFree(nint hMem);
+    [DllImport("kernel32.dll")] public static extern nuint GlobalSize(nint hMem);
+
+    public static string? ReadClipboardText()
+    {
+        if (!OpenClipboard(0)) return null;
+        try
+        {
+            var h = GetClipboardData(13); // CF_UNICODETEXT
+            if (h == 0) return null;
+            var p = GlobalLock(h);
+            if (p == 0) return null;
+            try { return Marshal.PtrToStringUni(p); }
+            finally { GlobalUnlock(h); }
+        }
+        finally { CloseClipboard(); }
+    }
+
+    public static bool WriteClipboardText(string text)
+    {
+        var bytes = System.Text.Encoding.Unicode.GetBytes(text + "\0");
+        var hMem = GlobalAlloc(0x0002, (nuint)bytes.Length); // GMEM_MOVEABLE
+        if (hMem == 0) return false;
+        var ptr = GlobalLock(hMem);
+        if (ptr == 0) { GlobalFree(hMem); return false; }
+        Marshal.Copy(bytes, 0, ptr, bytes.Length);
+        GlobalUnlock(hMem);
+
+        if (!OpenClipboard(0)) { GlobalFree(hMem); return false; }
+        try
+        {
+            EmptyClipboard();
+            if (SetClipboardData(13, hMem) == 0) { GlobalFree(hMem); return false; }
+            hMem = 0; // owned by OS now
+            return true;
+        }
+        finally { CloseClipboard(); if (hMem != 0) GlobalFree(hMem); }
+    }
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint h, int a, out int v, int s);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(nint c);
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int s);

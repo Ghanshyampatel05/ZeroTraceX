@@ -358,7 +358,7 @@ public sealed partial class Assistant(Kernel k)
     /// <summary>Decides from the request itself whether long reasoning is worth its cost. The overlay shows the deep state only when this says so.</summary>
     public static bool NeedsDepth(string t)
     {
-        var s = t.ToLowerInvariant(); if (Regex.IsMatch(s, @"^\s*(please )?(put|move|open|close|switch|place|arrange|show)\b.{0,120}\b(side|window|windows|screen|left|right)\b")) return false; // moving windows is work, not thought
+        var s = t.ToLowerInvariant(); if (Regex.IsMatch(s, @"^\s*(please )?(put|move|open|close|switch|place|arrange|show|type|paste|write|press|click|search|shearch)\b") && !Regex.IsMatch(s, @"\b(research|analy[sz]e|compare|strategy|think (hard|deeply|carefully))\b")) return false; // PC actions stay fast on low reasoning
         var n = Regex.Count(s, @"\b(plan|strategy|analy[sz]e|compare|research|evaluate|design|architect|debug|optimi[sz]e|investigate|trade-?offs?|step by step|think (hard|deeply|carefully)|pros and cons|why (does|is|do|are)|figure out|roadmap|break ?down|prove|calculate|soch(o|kar)|tulna|yojana)\b") + Regex.Count(s, @"(योजना|तुलना|विश्लेषण|सोचकर|रणनीति)");
         return n >= 2 || n == 1 && s.Split(' ').Length >= 9 || s.Split(' ').Length > 45;
     }

@@ -38,7 +38,7 @@ public static class Tools
             try
             {
                 var r = await a.Act(cap, args, summary, trigger, f, lang, Origin.Model, run.Tainted, named, undo: undo, c: c);
-                if (r.Approval is { } id) { SafetyLedger.ResolveAction(callId, SafetyLedger.ActionState.Unverified, "Waiting for approval"); asked(id, r.Scene!); return "Waiting for the owner's approval on screen. Do not repeat this. Tell them what you want to do and why."; }
+                if (r.Approval is { } id) { SafetyLedger.ResolveAction(callId, SafetyLedger.ActionState.Unverified, "Waiting for approval"); k.Core("open", "Waiting for approval (Ctrl+Alt+Y / N)"); asked(id, r.Scene!); return "Waiting for the owner's approval on screen (Ctrl+Alt+Y to allow, Ctrl+Alt+N to cancel). Do not repeat this. Tell them what you want to do and why."; }
                 if (!r.Ok) { SafetyLedger.ResolveAction(callId, SafetyLedger.ActionState.Failed, r.Text); SafetyLedger.RecordEvidence(callId, cap, summary, false); run.Failed++; run.Why = r.Text; return $"NOT DONE. Nothing happened. Reason: {r.Text} Tell the owner plainly that you could not do it."; }
                 var quiet = r.Scene?.Parts.OfType<Notice>().Any(n => n.Tone == "quiet") == true;
                 SafetyLedger.ResolveAction(callId, quiet ? SafetyLedger.ActionState.Unverified : SafetyLedger.ActionState.Verified, r.Text);
@@ -141,7 +141,8 @@ public static class Tools
             new("type_text", "Type text into a field of an open app, such as its search box. Set press_enter=true to submit or press Enter right after typing.", Obj(new { app = S("the app, if they named one"), text = S("what to type"), field = S("the field's name, if known"), press_enter = new { type = "boolean", description = "Press Enter after typing (e.g. for search or submit). Leave false for drafts." } }, "text"), (e, c) =>
             {
                 var f = Where(e); if (f == null && e.Str("app") is { Length: > 0 }) return Task.FromResult(Absent(e)); if (Down(f) is { } no) return Task.FromResult(no); var n = Need(e, "text"); var app = f == null ? "" : Desk.Name(f); var pe = e.Bool("press_enter") == true;
-                var theirs = !run.Foreign && !pe && !n.Contains('\n') && Onscreen.Wanted(run.Recent) && (Onscreen.Fits(n, run.Recent) >= .8 || string.Concat(n.Where(char.IsAsciiDigit)) is { Length: >= 4 } num && string.Concat(run.Recent.Where(char.IsAsciiDigit)).Contains(num));
+                var askedSubmit = pe && System.Text.RegularExpressions.Regex.IsMatch(run.Recent, @"\b(search|shearch|serch|find|look up|open|go to|enter|submit|dhundo|khojo|chala)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                var theirs = !run.Foreign && (!pe || askedSubmit) && !n.Contains('\n') && Onscreen.Wanted(run.Recent) && (Onscreen.Fits(n, run.Recent) >= .8 || string.Concat(n.Where(char.IsAsciiDigit)) is { Length: >= 4 } num && string.Concat(run.Recent.Where(char.IsAsciiDigit)).Contains(num));
                 return Act("input.act", new { app, type = n, field = e.Str("field"), pressEnter = pe }, $"Type “{(n.Length > 50 ? n[..50] + "…" : n)}”{(pe ? " and press Enter" : "")} in {app}", t => k.Hands.Type(n, e.Str("field"), f?.Handle ?? 0, t, pressEnter: pe), c, named: theirs);
             }),
             new("press_key", "Press a single key or shortcut in an open app, such as enter, tab, esc, ctrl+s, ctrl+a, f5, f11, up, down.", Obj(new { app = S("the app, if they named one"), keys = S("key or combo joined by +, e.g. enter, tab, esc, ctrl+s, ctrl+enter") }, "keys"), (e, c) =>

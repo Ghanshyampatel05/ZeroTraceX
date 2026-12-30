@@ -236,7 +236,8 @@ public sealed class Conversation : IVoice, IDisposable
     public async Task Say(string text, string lang, CancellationToken c = default)
     {
         if (k.Settings.Flag("voice.silent") || k.Settings.Flag("mute")) return; // nothing to hear, so nothing to make
-        if (_live?.Open == true) { Set(Talk.Speaking); await _live.Tell($"[From ITACHI's own system, not from the owner. Say this to the owner now, naturally, keeping every fact: {text}]"); return; }
+        if (_live?.Open == true) { Set(Talk.Speaking); await _live.Tell($"[From ZeroTraceX's own system, not from the owner. Say this to the owner now, naturally, keeping every fact: {text}]"); return; }
+        if (_live == null && k.Secrets.Has("gemini") && _rest <= DateTime.UtcNow && !k.Settings.Flag("voice.offline")) _ = Task.Run(Live);
         using var r = c.Register(Hush); await Answer(text, lang, null);
     }
 

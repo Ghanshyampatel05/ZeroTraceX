@@ -31,8 +31,10 @@ public static class VisionClick
         var baseUrl = (provider.Id == "custom" ? k.Settings.Get("cloud.url", "") : provider.Base).TrimEnd('/');
         var model = k.Settings.Get("cloud.vision.model", "") is { Length: > 0 } vm
             ? vm
-            : (k.Settings.Get("cloud.model." + provider.Id) is { Length: > 0 } cm ? cm : provider.Id == "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini");
+            : (k.Settings.Get("cloud.model." + provider.Id) is { Length: > 0 } cm ? cm : provider.Id == "gemini" ? "gemini-flash-latest" : "gpt-4o-mini");
 
+        if (provider.Id == "anthropic")
+            return new(false, 0, 0, 0, "", "VisionClick currently supports OpenAI-compatible Vision APIs (Gemini, OpenAI, OpenRouter, Groq, or custom). Switch provider in Settings → AI.");
         if (string.IsNullOrWhiteSpace(baseUrl) || (provider.Id != "custom" && string.IsNullOrWhiteSpace(key)))
             return new(false, 0, 0, 0, "", $"No Vision API key configured for {provider.Name}. Add a key in Settings → AI.");
 
@@ -82,12 +84,20 @@ public static class VisionClick
         if (a < 0 || b <= a)
             return new(false, 0, 0, 0, "", "Vision model did not return valid JSON coordinates.");
 
-        var obj = JsonNode.Parse(content[a..(b + 1)]);
-        var found = obj?["found"]?.GetValue<bool>() == true;
-        var rx = obj?["x"]?.GetValue<double>() ?? -1;
-        var ry = obj?["y"]?.GetValue<double>() ?? -1;
-        var conf = obj?["confidence"]?.GetValue<double>() ?? 0;
-        var lbl = obj?["label"]?.GetValue<string>() ?? target;
+        JsonNode? obj;
+        try { obj = JsonNode.Parse(content[a..(b + 1)]); }
+        catch (System.Text.Json.JsonException) { return new(false, 0, 0, 0, "", "Vision model returned malformed JSON coordinates."); }
+        static double Num(JsonNode? n, double fallback)
+        {
+            if (n is null) return fallback;
+            try { return n.GetValue<double>(); } catch { }
+            return double.TryParse(n.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
+        }
+        var found = obj?["found"] is { } fn && (fn.ToString().Equals("true", StringComparison.OrdinalIgnoreCase));
+        var rx = Num(obj?["x"], -1);
+        var ry = Num(obj?["y"], -1);
+        var conf = Num(obj?["confidence"], 0);
+        var lbl = obj?["label"]?.ToString() ?? target;
 
         if (!found || conf < 0.55 || rx < 0 || ry < 0 || rx >= s.Width || ry >= s.Height)
             return new(false, 0, 0, conf, lbl, found ? $"Low confidence ({conf:0.00}) or out-of-bounds point." : $"Vision could not find “{target}”.");

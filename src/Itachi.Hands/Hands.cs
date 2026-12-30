@@ -185,13 +185,48 @@ public sealed partial class HandsService(IPointer? pointer = null)
             var was = Value(el); var last = Win.LastInput();
             // What an earlier search left behind would spoil this one.
             if (search && !string.IsNullOrWhiteSpace(was)) { Win.SendInput(4, [Vk(0x11, false), Vk(0x41, false), Vk(0x41, true), Vk(0x11, true)], Marshal.SizeOf<Win.INPUT>()); await Task.Delay(60, c); }
-            foreach (var part in text.Chunk(24))
+            // Smart Clipboard Paste for multi-line or long text (avoids SendInput auto-repeat & editor bracket glitches).
+            var pasted = false;
+            if (text.Contains('\n') || text.Length > 40)
             {
-                c.ThrowIfCancellationRequested();
-                if (Win.GetForegroundWindow() != h) return new(false, "The window changed while I was typing, so I stopped.");
-                var keys = new List<Win.INPUT>(); foreach (var ch in part) { if (ch == '\r') continue; if (ch == '\n') { if (keys.Count > 0) { if (Win.SendInput((uint)keys.Count, [.. keys], Marshal.SizeOf<Win.INPUT>()) != keys.Count) return new(false, "Windows blocked the keystrokes."); keys.Clear(); } await TapKey(0x0D, c); continue; } if (ch >= ' ') { keys.Add(Uni(ch, false)); keys.Add(Uni(ch, true)); } }
-                if (keys.Count > 0 && Win.SendInput((uint)keys.Count, [.. keys], Marshal.SizeOf<Win.INPUT>()) != keys.Count) return new(false, "Windows blocked the keystrokes.");
-                await Task.Delay(18, c);
+                var normalized = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+                var prevClip = Win.ReadClipboardText();
+                if (Win.WriteClipboardText(normalized))
+                {
+                    try
+                    {
+                        await Task.Delay(35, c);
+                        if (Win.GetForegroundWindow() != h) return new(false, "The window changed while I was pasting, so I stopped.");
+                        var sz = Marshal.SizeOf<Win.INPUT>();
+                        Win.INPUT[] down = [Vk(0x11, false), Vk(0x56, false)]; // Ctrl+V
+                        Win.INPUT[] up = [Vk(0x56, true), Vk(0x11, true)];
+                        try
+                        {
+                            if (Win.SendInput((uint)down.Length, down, sz) == down.Length)
+                            {
+                                await Task.Delay(35, c);
+                                pasted = true;
+                            }
+                        }
+                        finally { Win.SendInput((uint)up.Length, up, sz); }
+                        await Task.Delay(120, c);
+                    }
+                    finally
+                    {
+                        if (prevClip != null) Win.WriteClipboardText(prevClip);
+                    }
+                }
+            }
+            if (!pasted)
+            {
+                foreach (var part in text.Chunk(24))
+                {
+                    c.ThrowIfCancellationRequested();
+                    if (Win.GetForegroundWindow() != h) return new(false, "The window changed while I was typing, so I stopped.");
+                    var keys = new List<Win.INPUT>(); foreach (var ch in part) { if (ch == '\r') continue; if (ch == '\n') { if (keys.Count > 0) { if (Win.SendInput((uint)keys.Count, [.. keys], Marshal.SizeOf<Win.INPUT>()) != keys.Count) return new(false, "Windows blocked the keystrokes."); keys.Clear(); } await TapKey(0x0D, c); continue; } if (ch >= ' ') { keys.Add(Uni(ch, false)); keys.Add(Uni(ch, true)); } }
+                    if (keys.Count > 0 && Win.SendInput((uint)keys.Count, [.. keys], Marshal.SizeOf<Win.INPUT>()) != keys.Count) return new(false, "Windows blocked the keystrokes.");
+                    await Task.Delay(18, c);
+                }
             }
             if (pressEnter) { await Task.Delay(40, c); await TapKey(0x0D, c); }
             await Task.Delay(140, c); pointer?.Clear(); var now = Value(el); var submitted = pressEnter && string.IsNullOrWhiteSpace(now) && !string.IsNullOrWhiteSpace(was); var ok = submitted || (now != null && now != was && Match.Norm(now).Contains(Match.Norm(text.Length > 200 ? text[..200] : text)));
@@ -211,9 +246,17 @@ public sealed partial class HandsService(IPointer? pointer = null)
         if (Win.GetForegroundWindow() != h || Win.Title(h) != obsTitle) return new(false, "The window changed before I pressed the key, so I stopped safely.");
         var before = Snapshot(h); var size = Marshal.SizeOf<Win.INPUT>();
         var down = vk.Select(v => Vk(v, false)).ToArray(); var up = vk.Reverse().Select(v => Vk(v, true)).ToArray();
-        if (Win.SendInput((uint)down.Length, down, size) != down.Length) return new(false, "Windows blocked the keystrokes.");
-        await Task.Delay(32, c);
-        Win.SendInput((uint)up.Length, up, size);
+        var sentDown = false;
+        try
+        {
+            if (Win.SendInput((uint)down.Length, down, size) != down.Length) return new(false, "Windows blocked the keystrokes.");
+            sentDown = true;
+            await Task.Delay(32, c);
+        }
+        finally
+        {
+            if (sentDown) Win.SendInput((uint)up.Length, up, size);
+        }
         await Task.Delay(250, c);
         return new(true, $"Pressed {combo}.", Snapshot(Win.GetForegroundWindow()) != before, new { combo });
     }
@@ -221,9 +264,16 @@ public sealed partial class HandsService(IPointer? pointer = null)
     static async Task TapKey(ushort v, CancellationToken c)
     {
         var size = Marshal.SizeOf<Win.INPUT>();
-        Win.SendInput(1, [Vk(v, false)], size);
-        await Task.Delay(28, c);
-        Win.SendInput(1, [Vk(v, true)], size);
+        var sentDown = false;
+        try
+        {
+            if (Win.SendInput(1, [Vk(v, false)], size) == 1) sentDown = true;
+            await Task.Delay(28, c);
+        }
+        finally
+        {
+            if (sentDown) Win.SendInput(1, [Vk(v, true)], size);
+        }
         await Task.Delay(20, c);
     }
 
@@ -267,7 +317,7 @@ public sealed partial class HandsService(IPointer? pointer = null)
         Win.GetCursorPos(out var home); int vx = Win.GetSystemMetrics(76), vy = Win.GetSystemMetrics(77), vw = Win.GetSystemMetrics(78), vh = Win.GetSystemMetrics(79);
         var m = new Win.MOUSEINPUT { X = (int)(((p.X - vx) * 65536L + vw / 2) / vw), Y = (int)(((p.Y - vy) * 65536L + vh / 2) / vh), Flags = 0xC001 };
         Win.INPUT I(uint f) => new() { Type = 0, M = m with { Flags = f } };
-        var sz = Marshal.SizeOf<Win.INPUT>(); Win.SendInput(1, [I(0xC001)], sz); await Task.Delay(25, c); Win.SendInput(1, [I(0x0002)], sz); await Task.Delay(25, c); Win.SendInput(1, [I(0x0004)], sz); await Task.Delay(45, c); Win.SetCursorPos(home.X, home.Y); return true;
+        var sz = Marshal.SizeOf<Win.INPUT>(); Win.SendInput(1, [I(0xC001)], sz); await Task.Delay(25, c); var down = false; try { down = Win.SendInput(1, [I(0x0002)], sz) == 1; await Task.Delay(25, c); } finally { if (down) Win.SendInput(1, [I(0x0004)], sz); } await Task.Delay(45, c); Win.SetCursorPos(home.X, home.Y); return true;
     }
 
     /// <summary>A cheap fingerprint of what a window shows, so "did it work?" has an answer.</summary>
