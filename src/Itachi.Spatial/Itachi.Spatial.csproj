@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>ItachiSpatial</AssemblyName>
-    <ApplicationIcon>..\..\assets\itachi.ico</ApplicationIcon>
+    <AssemblyName>ZeroTraceXSpatial</AssemblyName>
+    <ApplicationIcon>..\..\assets\zerotracex.ico</ApplicationIcon>
     <RootNamespace>Itachi.Spatial</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>

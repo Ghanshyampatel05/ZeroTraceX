@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>ItachiSettings</AssemblyName>
-    <ApplicationIcon>..\..\assets\itachi.ico</ApplicationIcon>
+    <AssemblyName>ZeroTraceXSettings</AssemblyName>
+    <ApplicationIcon>..\..\assets\zerotracex.ico</ApplicationIcon>
     <RootNamespace>Itachi.Control</RootNamespace>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>..\Itachi.Shell\app.manifest</ApplicationManifest>

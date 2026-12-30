@@ -15,7 +15,7 @@ namespace Itachi.Control;
 
 static class Program
 {
-    [STAThread] static void Main(string[] a) { using var one = new Mutex(true, @"Local\ItachiSettings-" + Peer.Name, out var mine); if (!mine) return; var app = new Application(); app.Run(new Window_(a.FirstOrDefault() ?? "AI")); }
+    [STAThread] static void Main(string[] a) { using var one = new Mutex(true, @"Local\ZeroTraceXSettings-" + Peer.Name, out var mine); if (!mine) return; var app = new Application(); app.Run(new Window_(a.FirstOrDefault() ?? "AI")); }
 }
 
 /// <summary>Everything the owner can inspect or change. It runs only while open and holds nothing itself.</summary>
@@ -122,7 +122,7 @@ sealed partial class Window_ : Window
 
     async Task Behaviour()
     {
-        Put(Row("Start-up sequence", null, Pick("Start-up sequence", [("full", "Full"), ("off", "Off")], V("startup.sequence", "full"), Keep("startup.sequence"))), Row("The eye when I think deeply", "The Sharingan is red. The original is ITACHI's own design, in gold.", Pick("The eye when I think deeply", [("sharingan", "Sharingan"), ("original", "Original")], V("eye", "sharingan"), Keep("eye"))), Row("Less motion", "Replaces movement with fades. Windows' own setting is followed too.", Switch("Less motion", On("motion.reduced"), Keep("motion.reduced"))), Row("Start with Windows", null, Switch("Start with Windows", Startup.On, v => { Startup.Set(v == "true"); Say?.Invoke("Saved."); return Task.CompletedTask; })));
+        Put(Row("Start-up sequence", null, Pick("Start-up sequence", [("full", "Full"), ("off", "Off")], V("startup.sequence", "full"), Keep("startup.sequence"))), Row("ZeroTraceX deep-mode eye", "Deep Core uses Gold / Amber glass. Phantom uses Neon Emerald glass. Normal mode is Trace / Buddy.", Pick("ZeroTraceX deep-mode eye", [("sharingan", "Deep Core"), ("original", "Phantom")], V("eye", "sharingan"), Keep("eye"))), Row("Less motion", "Replaces movement with fades. Windows' own setting is followed too.", Switch("Less motion", On("motion.reduced"), Keep("motion.reduced"))), Row("Start with Windows", null, Switch("Start with Windows", Startup.On, v => { Startup.Set(v == "true"); Say?.Invoke("Saved."); return Task.CompletedTask; })));
         var list = await Call("workflows"); Put(Head("Your phrases")); if (list.GetArrayLength() == 0) Put(Text("None yet. Try “when I say film time, open OBS, then do not disturb”.", 17, Mist).Gap(t: 12));
         foreach (var w in list.EnumerateArray()) { var n = w.Str("name")!; Put(Row(n, string.Join(", then ", w.GetProperty("steps").EnumerateArray().Select(x => x.ToString())), Do("Forget", async () => { await Call("workflows.forget", new { name = n }); await Go("Behaviour"); }))); }
     }
@@ -149,7 +149,7 @@ static class Startup
     public static void Set(bool on)
     {
         if (!on) { File.Delete(Link); return; }
-        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!; var l = sh.CreateShortcut(Link); var look = Path.Combine(AppContext.BaseDirectory, "ItachiSpatial.exe"); if (!File.Exists(look)) look = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "v2", "ItachiSpatial.exe")); var now = File.Exists(look);
+        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!; var l = sh.CreateShortcut(Link); var look = Path.Combine(AppContext.BaseDirectory, "ZeroTraceXSpatial.exe"); if (!File.Exists(look)) look = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "v2", "ZeroTraceXSpatial.exe")); var now = File.Exists(look);
         l.TargetPath = now ? look : Path.Combine(AppContext.BaseDirectory, "Itachi.exe"); if (now) l.Arguments = "--quiet-start --rest"; l.WorkingDirectory = Path.GetDirectoryName((string)l.TargetPath); l.Save(); // at sign-in only the small eye appears, never the whole cockpit
     }
 }

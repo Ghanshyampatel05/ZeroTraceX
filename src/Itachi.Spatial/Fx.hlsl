@@ -5,7 +5,7 @@ cbuffer O : register(b1) { row_major float4x4 world; float4 col, a, b, c; };
 cbuffer H : register(b2) { float4 hist[24]; };                                          // the last 96 real sound levels, newest first
 Texture2D tex : register(t0); Texture2D tex2 : register(t1); SamplerState lin : register(s0);
 static const float PI = 3.14159265, TAU = 6.2831853;
-static const float3 ICE = float3(.93, 1.0, .95), CYAN = float3(.08, .88, .44), CRIM = float3(1, .13, .15), GOLD = float3(1, .64, .15), NAVY = float3(.006, .065, .035);
+static const float3 ICE = float3(.93, 1.0, .95), CYAN = float3(.08, .88, .44), AMBER = float3(1.0, .72, .16), PHANTOM = float3(.12, 1.0, .58), CRIM = AMBER, GOLD = PHANTOM, NAVY = float3(.006, .065, .035);
 
 struct V { float3 p : POSITION; float3 n : NORMAL; float2 t : TEXCOORD; };
 struct I { float4 h : SV_Position; float3 w : W; float3 n : N; float2 t : T; };
@@ -14,7 +14,7 @@ I vs(V v) { I o; float4 w = mul(float4(v.p, 1), world); o.h = mul(w, vp); o.w = 
 float hash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float noise(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f); return lerp(lerp(hash(i), hash(i + float2(1, 0)), f.x), lerp(hash(i + float2(0, 1)), hash(i + 1), f.x), f.y); }
 float ease(float t) { t = saturate(t); return t * t * (3 - 2 * t); }
-float3 accent() { return lerp(CYAN, mood.z > .5 ? GOLD : CRIM, mood.x); }
+float3 accent() { return lerp(CYAN, mood.z > .5 ? PHANTOM : AMBER, mood.x); }
 
 // ---- Machined titanium under two studio softboxes ----------------------------------------------------------------------
 float3 env(float3 r)
@@ -50,14 +50,20 @@ float4 ps_glass(I i) : SV_Target
     if (s.y > 60) { float2 m = s * .5 - abs(p - s * .5); d = max(max(q.x, q.y), (a.w - (m.x + m.y)) * .7071); }           // larger sheets lose all four corners
     float w = max(fwidth(d), .7), in_ = smoothstep(w * .5, -w * .5, d); float front = (a.x * 1.02 - u) * len; in_ *= smoothstep(0, 1.2, front);
     float thin = lerp(1, lerp(b.z, 1, saturate((a.z - .70) / .2) * .8), ease((u - .35) / .65)); float dens = a.z * thin; float2 g = p / s;
-    float3 tint = (s.y > 60 ? lerp(float3(.0015, .048, .024), float3(.052, .003, .008), mood.x) : lerp(float3(.004, .095, .045), float3(.120, .008, .018), mood.x)) * lerp(1.30, .80, g.y);             // lit from above
+    float3 deepTint = mood.z > .5 ? float3(.005, .062, .036) : float3(.058, .038, .006);
+    float3 deepBar = mood.z > .5 ? float3(.012, .118, .068) : float3(.125, .078, .012);
+    float3 tint = (s.y > 60 ? lerp(float3(.0015, .048, .024), deepTint, mood.x) : lerp(float3(.004, .095, .045), deepBar, mood.x)) * lerp(1.30, .80, g.y);             // frosted glass lit from above
     float4 o = float4(tint * dens, dens); float3 li = lerp(accent(), ICE, .45);
     o.rgb += accent() * (exp(min(d, 0) / 9) * .13 + exp(min(d, 0) / 46) * .075) * saturate(len / 120);                                                  // light gathers in the edge of the sheet
     o = lerp(o, float4(accent() * .62, .94), c.x);
     float2 cn = s * .5 - abs(p - s * .5); float hot = s.y > 60 ? smoothstep(64, 20, cn.x + cn.y) + smoothstep(3, 0, p.y) * smoothstep(6, 0, abs(p.x - s.x * .30) - s.x * .09) * .8 + smoothstep(3, 0, s.y - p.y) * smoothstep(6, 0, abs(p.x - s.x * .74) - s.x * .07) * .8 : 0;
     float edge = smoothstep(w * 1.2, 0, abs(d + .9)) * (c.y > 0 ? c.y : s.y > 60 ? .46 + .54 * saturate(hot) : .72 * lerp(1, .62, g.y)); li *= 1 + .9 * saturate(hot); o.rgb = lerp(o.rgb, li, edge); o.a = saturate(o.a + edge * .8);
     if (b.y > 100) { float2 c2 = abs(frac(p / 9) - .5); o.rgb += li * smoothstep(.40, .50, min(c2.x, c2.y)) * .030 * lerp(1, .25, g.y); o.rgb += accent() * exp(-g.y * 6) * .050; }   // a fine grid of points, strongest where the light enters
-    float sheen = smoothstep(.30, 0, abs(g.x * .75 + g.y * .5 - .34 - mood.y * .05)) * .035; o.rgb += li * sheen * thin;
+    float sweepPos = frac(scr.z * .085) * 1.8 - .4;
+    float sheen = smoothstep(.28, 0, abs(g.x * .75 + g.y * .5 - .34 - mood.y * .05)) * .055;
+    float glassBand = smoothstep(.16, 0, abs(g.x * .62 + g.y * .78 - sweepPos)) * .065;
+    float fresnelRim = exp(min(d, 0) / 5.5) * .11;
+    o.rgb += li * (sheen + glassBand) * thin + lerp(accent(), ICE, .65) * fresnelRim * saturate(len / 80);
     o.rgb += accent() * (smoothstep(34, 0, front) * .45 + smoothstep(2.5, 0, front) * 1.6) * b.w * step(0, front);         // the advancing edge is hot, then cools
     return o * in_ * col.a;
 }
@@ -153,10 +159,12 @@ float relief(float2 e, Eye y)
 float4 ps_iris(I i) : SV_Target
 {
     float2 p = (i.t * 2 - 1) * 1.05; float r0 = length(p), w = max(fwidth(r0), .003); if (r0 > 1 + w) discard;
-    float3 N = float3(p, sqrt(saturate(1 - r0 * r0))), ray = normalize(float3(p * .16, -1)); float sy = sin(col.g), cy = cos(col.g), sx = sin(col.b), cx = cos(col.b);
+    float swayY = sin(scr.z * .65) * .045, swayX = cos(scr.z * .48) * .032;
+    float3 N = float3(p, sqrt(saturate(1 - r0 * r0))), ray = normalize(float3(p * .16, -1)); float sy = sin(col.g + swayY), cy = cos(col.g + swayY), sx = sin(col.b + swayX), cx = cos(col.b + swayX);
     float3 F = float3(sy * cx, sx, cy * cx), X = float3(cy, 0, -sy), Y = normalize(float3(0, 1, 0) - F * F.y); X = normalize(X - F * dot(X, F)); float3x3 to = float3x3(X, Y, F);
     float3 n = mul(to, N), v = mul(to, ray), Lw = normalize(float3(-.50, -.62, .60)), L = mul(to, Lw); Eye y; y.ang = col.r; y.red = saturate(a.z * 1.4 - .2); y.m = c.w; y.blur = b.w; y.pupil = a.y; y.on = c.xyz; const float Z0 = .60, RI = .80;
-    float3 glow = lerp(CYAN, float3(1, .10, .10), a.z), k; float lit = .30 + .70 * a.x;
+    float3 deepGlow = mood.z > .5 ? PHANTOM : AMBER;
+    float3 glow = lerp(CYAN, deepGlow, a.z), k; float lit = .30 + .70 * a.x;
     if (n.z > Z0)
     {
         float3 d = refract(v, n, 1 / 1.22); float3 q = n; float t0 = (n.z - (Z0 + .12)) / max(-d.z, .2); q += d * max(t0, 0); float dt = (.12 + .46) / 30 / max(-d.z, .2); float3 last = q; bool hit = false;
@@ -194,7 +202,10 @@ float4 ps_iris(I i) : SV_Target
     float3 rf = reflect(ray, N); float fr = pow(1 - saturate(N.z), 3); float2 box = float2(dot(rf, normalize(float3(.80, -.60, 0))), dot(rf, normalize(float3(-.42, -.58, .70)))); float2 hl = float2((p.x + .36) * .88 + (p.y + .43) * -.47, (p.y + .43) * .88 + (p.x + .36) * .47);
     k += float3(1, .99, .98) * smoothstep(1.10, .80, length(hl / float2(.200, .070))) * .95 * lit; float2 h2 = float2(p.x - .34, p.y - .47); k += lerp(float3(.5, .8, 1), float3(1, .62, .58), a.z) * smoothstep(1.2, .2, length(h2 / float2(.11, .040))) * .30 * lit;
     float strip = smoothstep(.10, 0, abs(r0 - .90)) * smoothstep(.15, .85, dot(normalize(p + 1e-4), normalize(float2(.45, .89)))); k += glow * strip * .42 * lit; k += lerp(glow, 1, .25) * fr * .75 * lit;
-    if (mood.z > .5) k = lerp(k, float3(k.r, max(k.g, k.r * .64), k.b), a.z);
+    float3 deepColor = mood.z > .5 ? float3(k.r * .38, max(k.g, k.r * 1.05), k.r * .62) : float3(k.r * 1.06, max(k.g, k.r * .74), k.r * .20);
+    k = lerp(k, deepColor, a.z * .82);
+    float glassSweep = smoothstep(.18, 0, abs(p.x * .65 + p.y * .75 - sin(scr.z * .55) * .72)) * .16 * lit;
+    k += lerp(ICE, glow, .35) * (glassSweep + pow(1 - saturate(N.z), 4.0) * .32 * lit);
     float al = smoothstep(1 + w, 1 - w, r0) * col.a * saturate(.25 + a.x * 2) * b.z; return float4(k, .985) * al;
 }
 // The dark rim the cockpit's light sits on. a.x: which edge of the screen (0 top, 1 bottom, 2 left, 3 right)

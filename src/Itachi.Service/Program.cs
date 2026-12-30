@@ -13,7 +13,7 @@ public static class Program
 {
     public static async Task<int> Main()
     {
-        using var one = new Mutex(true, @"Local\ItachiCore-" + Peer.Name, out var mine); if (!mine) return 0;
+        using var one = new Mutex(true, @"Local\ZeroTraceXCore-" + Peer.Name, out var mine); if (!mine) return 0;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Info("FATAL " + e.ExceptionObject); TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("background", e.Exception); e.SetObserved(); };
         // Only the owner's own ITACHI may touch the PC's power. A trial copy runs on borrowed data or another pipe.
         Itachi.Hands.HandsService.InputArmed = true; Itachi.Hands.HandsService.PowerArmed = Environment.GetEnvironmentVariable("ITACHI_DATA") == null && Environment.GetEnvironmentVariable("ITACHI_PIPE") == null;
@@ -29,7 +29,7 @@ public sealed class Host : IDisposable
 
     public Host(Kernel kernel)
     {
-        k = kernel; k.Local.Suspend(null);
+        k = kernel; k.Local.Suspend(null); Scheduler.Start(k);
         k.On("hello", Hello); k.On("awake", _ => { Greet(); return Done; });
         k.On("ask", async a => await k.Assistant.Ask(a.Str("text") ?? throw new ArgumentException("Say what you need."), a.Str("via") ?? "typed", a.Bool("speak") != false));
         k.On("listen", async _ => { if (k.Voice == null) { k.Show(new("notice", [new Notice("Voice isn't running. Type with Ctrl+Alt+Space, or Ctrl+Alt+I if that one is taken.", "quiet")], null, 5)); return null; } await k.Voice.Listen(); return null; });
@@ -98,7 +98,7 @@ public sealed class Host : IDisposable
     /// <summary>The first time, when nothing can think or speak yet, the settings window opens on its first page. Never again once it was shown.</summary>
     void Setup()
     {
-        if (k.Settings.Flag("setup.shown") || k.Cortex.Available() || k.Secrets.Has("gemini") || Environment.GetEnvironmentVariable("ITACHI_NO_SETUP") != null) return; var exe = Path.Combine(AppContext.BaseDirectory, "ItachiSettings.exe"); if (!File.Exists(exe)) return;
+        if (k.Settings.Flag("setup.shown") || k.Cortex.Available() || k.Secrets.Has("gemini") || Environment.GetEnvironmentVariable("ITACHI_NO_SETUP") != null) return; var exe = Path.Combine(AppContext.BaseDirectory, "ZeroTraceXSettings.exe"); if (!File.Exists(exe)) return;
         k.Settings.Set("setup.shown", "true", Origin.Owner); _ = Task.Delay(4500).ContinueWith(_ => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "Start") { UseShellExecute = false })?.Dispose(); } catch (Exception e) { Log.Error("setup", e); } });
     }
 
@@ -168,5 +168,5 @@ public sealed class Host : IDisposable
         foreach (var old in new DirectoryInfo(dir).GetFiles("itachi-*.db").OrderByDescending(x => x.Name).Skip(7)) old.Delete(); k.Events.Prune(TimeSpan.FromDays(14), TimeSpan.FromDays(90)); return Task.CompletedTask;
     }
 
-    public void Dispose() { _stop.Cancel(); _keys?.Dispose(); (k.Voice as IDisposable)?.Dispose(); k.Dispose(); }
+    public void Dispose() { Scheduler.Stop(); _stop.Cancel(); _keys?.Dispose(); (k.Voice as IDisposable)?.Dispose(); k.Dispose(); }
 }

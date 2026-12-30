@@ -28,7 +28,7 @@ public sealed record Provider(string Id, string Name, string Base, string KeyPag
 /// <summary>The online AI the owner chose, used only with their key and only while they allow cloud thinking.</summary>
 public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) : IMind
 {
-    readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(35) }; DateTime _rest; readonly HashSet<string> _without = [];
+    readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(35) }; readonly Dictionary<string, DateTime> _restBy = []; readonly HashSet<string> _without = [];
     public Provider Chosen => Provider.Of(settings.Get("cloud.provider", "gemini")) ?? Provider.All[0];
     public string Id => Chosen.Id;
     string Base(Provider p) => (p.Id == "custom" ? settings.Get("cloud.url", "") : p.Base).TrimEnd('/');
@@ -41,7 +41,22 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
     public string Model(Provider p) => settings.Get("cloud.model." + p.Id) is { Length: > 0 } m ? m : p.Id == "gemini" ? settings.Get("gemini.model", "gemini-flash-latest") : "";
     public bool Ready(Provider p) => Base(p).Length > 0 && (p.Id == "custom" || secrets.Has(p.Secret)) && Model(p).Length > 0;
     long Today => Provider.All.Sum(p => usage.Requests(p.Id));
-    public bool Available => settings.Flag("mind.cloud") && Ready(Chosen) && DateTime.UtcNow > _rest && Today < settings.Number("cloud.day", settings.Number("gemini.day", 200));
+    bool FailoverOn => settings.Get("cloud.failover", "true") != "false";
+    DateTime RestUntil(string id) { lock (_restBy) return _restBy.TryGetValue(id, out var t) ? t : DateTime.MinValue; }
+    void Cool(string id, int seconds) { lock (_restBy) _restBy[id] = DateTime.UtcNow.AddSeconds(seconds); }
+    List<Provider> Candidates(Provider first, bool allowRemote)
+    {
+        var order = new List<Provider> { first };
+        if (FailoverOn)
+        {
+            var raw = settings.Get("cloud.fallback", "gemini,groq,openrouter,custom");
+            foreach (var token in raw.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries))
+                if (Provider.Of(token.Trim().ToLowerInvariant()) is { } fp && order.All(x => x.Id != fp.Id))
+                    order.Add(fp);
+        }
+        return [.. order.Where(p => Ready(p) && DateTime.UtcNow > RestUntil(p.Id) && (allowRemote || p.Id == "custom" && Here(Base(p))))];
+    }
+    public bool Available => settings.Flag("mind.cloud") && Today < settings.Number("cloud.day", settings.Number("gemini.day", 200)) && Candidates(Chosen, allowRemote: true).Count > 0;
 
     HttpRequestMessage Ask(Provider p, HttpMethod m, string path)
     {
@@ -54,7 +69,38 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
     public Task<JsonElement> Chat(JsonArray messages, JsonArray? tools, bool deep, int maxTokens, JsonNode? schema, CancellationToken c) => Chat(Chosen, messages, tools, deep, maxTokens, schema, false, c);
     public Task<JsonElement> Must(JsonArray messages, JsonArray tools, bool deep, int maxTokens, CancellationToken c) => Chat(Chosen, messages, tools, deep, maxTokens, null, true, c);
 
-    async Task<JsonElement> Chat(Provider p, JsonArray messages, JsonArray? tools, bool deep, int maxTokens, JsonNode? schema, bool must, CancellationToken c)
+    async Task<JsonElement> Chat(Provider first, JsonArray messages, JsonArray? tools, bool deep, int maxTokens, JsonNode? schema, bool must, CancellationToken c)
+    {
+        var allowRemote = Private || first.Id != "custom" || !Here(Base(first));
+        var chain = Candidates(first, allowRemote);
+        if (chain.Count == 0)
+        {
+            if (!Ready(first)) throw new InvalidOperationException($"No model is chosen for {first.Name}. Open settings, AI.");
+            var wait = Math.Max(1, (int)Math.Ceiling((RestUntil(first.Id) - DateTime.UtcNow).TotalSeconds));
+            throw new HttpRequestException($"All AI providers are cooling down ({first.Name}: ~{wait}s left).");
+        }
+        var errors = new List<string>();
+        for (int idx = 0; idx < chain.Count; idx++)
+        {
+            var p = chain[idx];
+            try
+            {
+                if (idx > 0) Log.Info($"AI failover: switched to {p.Name} ({Model(p)})");
+                return await SendOne(p, messages, tools, deep, maxTokens, schema, must, c);
+            }
+            catch (OperationCanceledException) when (c.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException)
+            {
+                if (ex is TaskCanceledException or TimeoutException) Cool(p.Id, 60);
+                var note = $"{p.Name}: {ex.Message}";
+                errors.Add(note);
+                Log.Info($"AI provider failed ({note})");
+            }
+        }
+        throw new HttpRequestException(errors.Count == 1 ? errors[0] : "All AI providers failed — " + string.Join(" | ", errors));
+    }
+
+    async Task<JsonElement> SendOne(Provider p, JsonArray messages, JsonArray? tools, bool deep, int maxTokens, JsonNode? schema, bool must, CancellationToken c)
     {
         var model = Model(p); if (model.Length == 0) throw new InvalidOperationException($"No model is chosen for {p.Name}. Open settings, AI.");
         // Services differ in which options they accept. What one refuses is left out from then on, for that model.
@@ -76,9 +122,11 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
             }
             var why = await r.Content.ReadAsStringAsync(c); var refused = (int)r.StatusCode is 400 or 422 && i < 4 ? new[] { "reasoning_effort", "response_format", "tool_choice", "max_tokens" }.FirstOrDefault(o => body.ContainsKey(o) && (why.Contains(o) || o == "response_format" && why.Contains("schema"))) : null;
             if (refused != null) { lock (_without) _without.Add($"{p.Id}/{model}/{refused}"); continue; }
-            if ((int)r.StatusCode == 429) _rest = DateTime.UtcNow.AddSeconds(30);
-            else if ((int)r.StatusCode >= 500) _rest = DateTime.UtcNow.AddSeconds(60);
-            throw new HttpRequestException(Explain(p, (int)r.StatusCode, why));
+            var code = (int)r.StatusCode;
+            if (code == 429) Cool(p.Id, 30);
+            else if (code >= 500) Cool(p.Id, 60);
+            else if (code is 401 or 402 or 403) Cool(p.Id, 600);
+            throw new HttpRequestException(Explain(p, code, why));
         }
     }
 

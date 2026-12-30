@@ -30,7 +30,7 @@ public sealed unsafe class Engine : IDisposable
     readonly ID3D11Texture2D _ms, _hdr, _zt; readonly ID3D11RenderTargetView _msv, _hdrv; readonly ID3D11DepthStencilView _z; readonly ID3D11ShaderResourceView _hdrs;
     readonly (ID3D11Texture2D T, ID3D11RenderTargetView R, ID3D11ShaderResourceView S, int W, int H)[] _mip; public IDXGISwapChain1 Chain { get; } readonly ID3D11RenderTargetView _out;
     readonly Mesh _quad; readonly Dictionary<string, Mesh> _mesh = []; Fx _last = (Fx)(-1);
-    /// <summary>ITACHI's own eye, in gold, in place of the Sharingan in red.</summary>
+    /// <summary>Phantom (Neon Emerald) in place of Deep Core (Gold / Amber).</summary>
     public bool Original = true;
     public float Time, Crimson, Sweep = 9, Bloom = .85f; public readonly float[] Levels = new float[96]; public Matrix4x4 World = Matrix4x4.Identity; public float Alpha = 1;
 
@@ -83,7 +83,7 @@ public sealed unsafe class Engine : IDisposable
 
     public void Put(Fx fx, Mesh m, Matrix4x4 local, Vector4 col, Vector4 a = default, Vector4 b = default, Vector4 c = default, ID3D11ShaderResourceView? tex = null)
     {
-        col.W *= Alpha; if (col.W <= .002f) return; if (Original && fx != Fx.Iris && col.X > col.Z) col.Y += (Math.Max(col.Y, col.X * .64f) - col.Y) * Mo.Sat(Crimson); var o = new ObjK { World = local * World, Col = col, A = a, B = b, C = c }; _c.UpdateSubresource(in o, _ok);
+        col.W *= Alpha; if (col.W <= .002f) return; if (Original && fx != Fx.Iris && col.X > col.Z) { var t = Mo.Sat(Crimson); col.Y += (Math.Max(col.Y, col.X * .98f) - col.Y) * t; col.X *= (1 - .78f * t); col.Z += (.58f - col.Z) * t; } var o = new ObjK { World = local * World, Col = col, A = a, B = b, C = c }; _c.UpdateSubresource(in o, _ok);
         if (fx != _last) { _c.PSSetShader(_ps[(int)fx]); _c.OMSetBlendState(fx is Fx.Glow or Fx.Flare ? _add : _over); _c.OMSetDepthStencilState(fx == Fx.Metal ? _solid : _behind); _last = fx; }
         if (tex != null) _c.PSSetShaderResource(0, tex); _c.IASetVertexBuffer(0, m.Buffer, (uint)sizeof(Vtx)); _c.Draw((uint)m.Count, 0);
     }

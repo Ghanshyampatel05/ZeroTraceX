@@ -207,9 +207,9 @@ public sealed class Review(Engine e, Words w, Func<string, bool> on) : Panel(e, 
     public override string Id => "review"; public override string Name => "Controls"; public string[] Sounds = []; public string Playing = "";
     (string Group, (string Id, string Label)[] B, int Cols)[] Groups => [
         ("Show a window", [("show.today", "Today"), ("show.knowledge", "Knowledge"), ("show.steps", "Task"), ("show.research", "Research"), ("show.system", "System"), ("clear", "Close all")], 6),
-        ("Preview its states", [("boot", "Startup"), ("listen", "Listening"), ("speak", "Speaking"), ("work", "Working"), ("deep", E.Original ? "Deep focus" : "Sharingan")], 5),
+        ("Preview its states", [("boot", "Startup"), ("listen", "Listening"), ("speak", "Speaking"), ("work", "Working"), ("deep", E.Original ? "Phantom" : "Deep Core")], 5),
         ("Typography", [("type.0", "A  Futuristic"), ("type.1", "B  Cinematic"), ("type.2", "C  Optical")], 3),
-        ("Sounds", [.. Sounds.Select(s => ("sound." + s, s switch { "advanced" => E.Original ? "Deep focus" : "Sharingan", "shift" => "Deepen", _ => char.ToUpper(s[0]) + s[1..] }))], 6),
+        ("Sounds", [.. Sounds.Select(s => ("sound." + s, s switch { "advanced" => E.Original ? "Phantom" : "Deep Core", "shift" => "Deepen", _ => char.ToUpper(s[0]) + s[1..] }))], 6),
         ("Voice and motion", [("wake", "Hear “Buddy”"), ("still", "Less motion"), ("dim", "Dark visor"), ("mute", "Mute"), ("exit", "Close")], 5)];
     public override void Build() { W = 560; float y = 46; foreach (var g in Groups) y += 22 + (int)Math.Ceiling(g.B.Length / (double)g.Cols) * 36 + 8; H = y + 12; }
     protected override void Paint()

@@ -73,7 +73,7 @@ public sealed partial class App : IDisposable
 
     static void StartCore()
     {
-        var exe = Path.Combine(AppContext.BaseDirectory, "ItachiCore.exe"); if (!File.Exists(exe)) exe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "app", "ItachiCore.exe")); if (!File.Exists(exe) || Environment.GetEnvironmentVariable("ITACHI_NO_SPAWN") != null) return;
+        var exe = Path.Combine(AppContext.BaseDirectory, "ZeroTraceXCore.exe"); if (!File.Exists(exe)) exe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "app", "ZeroTraceXCore.exe")); if (!File.Exists(exe) || Environment.GetEnvironmentVariable("ITACHI_NO_SPAWN") != null) return;
         try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) }); Log.Info("started the core"); } catch (Exception e) { Log.Error("start core", e); }
     }
 
@@ -95,7 +95,7 @@ public sealed partial class App : IDisposable
     async Task Send(string m, object? a = null) { try { await _core.Call(m, a); } catch (Exception e) { Log.Error(m, e); } }
 
     // ---- the same actions as the buttons, for tests and shortcuts, from this Windows account only ----
-    static readonly string Control = (Environment.GetEnvironmentVariable("ITACHI_SPATIAL") ?? "ItachiSpatial") + "-control";
+    static readonly string Control = (Environment.GetEnvironmentVariable("ITACHI_SPATIAL") ?? "ZeroTraceXSpatial") + "-control";
     async Task Commands()
     {
         while (!_stop)

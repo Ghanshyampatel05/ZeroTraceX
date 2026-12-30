@@ -4,14 +4,14 @@ using System.Text.Json;
 using Itachi.Core;
 using Itachi.Core.Wire;
 
-// itachi-cli ask "what should I do today"     ask anything
-// itachi-cli status | history | usage         inspect
-// itachi-cli key gemini                       store a key, read without echo and encrypted for this Windows account
-// itachi-cli import <export file>            bring in conversations from ChatGPT, Claude or Gemini
-// itachi-cli mcp                              serve other assistants on this PC (off until “mcp” is turned on)
-// itachi-cli <method> name=value …            any other request the core understands
+// zerotracex-cli ask "what should I do today"     ask anything
+// zerotracex-cli status | history | usage         inspect
+// zerotracex-cli key gemini                       store a key, read without echo and encrypted for this Windows account
+// zerotracex-cli import <export file>            bring in conversations from ChatGPT, Claude or Gemini
+// zerotracex-cli mcp                              serve other assistants on this PC (off until “mcp” is turned on)
+// zerotracex-cli <method> name=value …            any other request the core understands
 Console.OutputEncoding = Encoding.UTF8;
-if (args.Length == 0) { Console.WriteLine("itachi-cli ask \"…\" | status | history | approve id=… | settings | settings.set key=… value=… | key gemini|google.client|google.secret|github | import-key gemini GOOGLE_API_KEY | stop | resume | quit"); return 0; }
+if (args.Length == 0) { Console.WriteLine("zerotracex-cli ask \"…\" | status | history | approve id=… | settings | settings.set key=… value=… | key gemini|google.client|google.secret|github | import-key gemini GOOGLE_API_KEY | stop | resume | quit"); return 0; }
 if (args[0] == "mcp") return await Mcp.Serve();
 using var c = new PipeClient(); try { await c.Connect(4000); } catch (Exception e) when (e is TimeoutException or IOException) { Console.Error.WriteLine("ITACHI isn't running."); return 2; }
 try

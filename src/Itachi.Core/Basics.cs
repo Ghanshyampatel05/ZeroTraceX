@@ -61,7 +61,7 @@ public static class Paths
     static string FindRoot(string leaf)
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-            if (File.Exists(Path.Combine(d.FullName, "itachi.root"))) return Path.Combine(d.FullName, leaf);
+            if (File.Exists(Path.Combine(d.FullName, "zerotracex.root"))) return Path.Combine(d.FullName, leaf);
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Itachi", leaf);
     }
 }

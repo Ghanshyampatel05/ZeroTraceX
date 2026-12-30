@@ -48,7 +48,7 @@ public sealed class App : IDisposable
 
     static void StartCore()
     {
-        var exe = Path.Combine(AppContext.BaseDirectory, "ItachiCore.exe");
+        var exe = Path.Combine(AppContext.BaseDirectory, "ZeroTraceXCore.exe");
         if (!File.Exists(exe) || Environment.GetEnvironmentVariable("ITACHI_NO_SPAWN") != null) return;
         try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory }); Log.Info("started the core"); } catch (Exception e) { Log.Error("start core", e); }
     }

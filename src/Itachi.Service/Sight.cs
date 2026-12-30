@@ -85,5 +85,5 @@ public sealed partial class Assistant
         var again = on == Mangekyo && k.Clock.Now - _eyed < TimeSpan.FromSeconds(6); _eyed = k.Clock.Now; Mangekyo = on; var clip = !Own && File.Exists(Clip);
         if (!again) { k.Pipe.Broadcast("sharingan", new { on, clip = on && clip ? Clip : null, gain = k.Settings.Number("volume.voice", .9) }); k.Events.Publish("sharingan", new { on }, Origin.Owner, "owner"); } return on && clip && k.Pipe.Clients > 0 && !k.Settings.Flag("mute");
     }
-    Reply Eye(Intent i, string g) { var on = i["on"] == "1"; var heard = Eye(on); return new(on ? heard ? "" : Own ? L(g, "Deep focus.", "Deep focus.", "डीप फ़ोकस।") : L(g, "Mangekyō Sharingan.", "Mangekyo Sharingan.", "मांगेक्यो शारिंगन।") : L(g, "Back to normal.", "Normal mode.", "सामान्य मोड।"), null, g, "sharingan"); }
+    Reply Eye(Intent i, string g) { var on = i["on"] == "1"; var heard = Eye(on); return new(on ? heard ? "" : Own ? L(g, "Phantom mode.", "Phantom mode.", "फैंटम मोड।") : L(g, "ZeroTraceX Deep Core.", "ZeroTraceX Deep Core.", "ज़ीरोट्रेसएक्स डीप कोर।") : L(g, "Back to Trace mode.", "Buddy mode.", "ट्रेस मोड।"), null, g, "sharingan"); }
 }
