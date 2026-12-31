@@ -72,7 +72,7 @@ Scan the code with the phone's camera, then use "Add to Home screen". The code i
 | ChatGPT | Settings, Data controls, Export. Then `itachi-cli import <file>` | not possible |
 | Claude | Settings, Privacy, Export. Same import | through MCP, see below |
 | Gemini | Google Takeout, My Activity, Gemini Apps, JSON | not possible |
-| Any of them | the "Save to ITACHI" browser button, one page at a time | no |
+| Any of them | the ZeroTraceX browser extension's save button, one page at a time | no |
 
 **MCP** lets Claude Desktop or Claude Code read your plan and memory and add tasks. Turn on "Let them use ITACHI" in Settings, Connections, then:
 
@@ -80,7 +80,7 @@ Scan the code with the phone's camera, then use "Add to Home screen". The code i
 claude mcp add itachi -- <ITACHI>\app\itachi-cli.exe mcp
 ```
 
-**Browser button (prototype):** in Chrome open `chrome://extensions`, turn on Developer mode, Load unpacked, choose `<ITACHI>\extension`. It saves the page you're on to Downloads\ITACHI, only when you press it. Tested on imitation pages, not yet on the real sites.
+**Browser extension (ZeroTraceX Browser Bridge):** in Chrome or Edge open `chrome://extensions`, turn on Developer mode, Load unpacked, choose `<ZeroTraceX>\extension`. The button saves the page you're on to `Downloads\ZeroTraceX`, only when you press it. The extension also connects to ZeroTraceX on this PC over `ws://127.0.0.1:8766/zt` so the assistant can read the current tab and click or fill for you — every action still asks you first, password fields are never touched, and nothing listens beyond your own PC. Without the extension, browser control falls back to Chrome/Edge started with `--remote-debugging-port=9222`.
 
 ## Not available
 

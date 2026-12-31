@@ -57,10 +57,13 @@ public static class Media
         // Every cut lands on a frame, so picture and sound lose exactly the same amount and cannot drift over hundreds of cuts.
         var rate = (await Run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", file], c)).Out.Trim().Trim(',').Split('/'); if (rate.Length != 2 || !double.TryParse(rate[0], CultureInfo.InvariantCulture, out var num) || !double.TryParse(rate[1], CultureInfo.InvariantCulture, out var den) || num <= 0 || den <= 0) return new(false, "That file has no picture I can read.");
         var fps = num / den; var cut = keep.Select(x => (A: Math.Round(x.From * fps), B: Math.Round(x.To * fps))).Where(x => x.B > x.A).ToList(); kept = cut.Sum(x => x.B - x.A) / fps; string S(double frame) => (frame / fps).ToString("0.000000", CultureInfo.InvariantCulture);
-        var picture = string.Join("+", cut.Select(x => $"between(n,{x.A},{x.B - 1})")); var n2 = cut.Count;
-        // FFmpeg 8.0's aselect lets everything through, so the sound is trimmed piece by piece instead.
+        var n2 = cut.Count;
+        // FFmpeg 8.0's aselect lets everything through, and FFmpeg 9's expression parser refuses a select with
+        // hundreds of terms, so both picture and sound are trimmed piece by piece. trim counts frames, so every
+        // cut lands on a frame and picture and sound lose exactly the same amount.
+        var video = $"[0:v]fps={rate[0]}/{rate[1]}:start_time=0,split={n2}{string.Concat(cut.Select((_, i) => $"[v{i}]"))};" + string.Concat(cut.Select((x, i) => $"[v{i}]trim=start_frame={x.A}:end_frame={x.B},setpts=PTS-STARTPTS[w{i}];")) + string.Concat(cut.Select((_, i) => $"[w{i}]")) + $"concat=n={n2}:v=1:a=0[v]";
         var sound = $"[0:a]asplit={n2}{string.Concat(cut.Select((_, i) => $"[s{i}]"))};" + string.Concat(cut.Select((x, i) => $"[s{i}]atrim=start={S(x.A)}:end={S(x.B)},asetpts=PTS-STARTPTS[p{i}];")) + string.Concat(cut.Select((_, i) => $"[p{i}]")) + $"concat=n={n2}:v=0:a=1[a]";
-        var script = Path.GetTempFileName(); await File.WriteAllTextAsync(script, $"[0:v]fps={rate[0]}/{rate[1]}:start_time=0,select='{picture}',setpts=N/({rate[0]}/{rate[1]})/TB[v];{sound}", c);
+        var script = Path.GetTempFileName(); await File.WriteAllTextAsync(script, $"{video};{sound}", c);
         try
         {
             var gpu = await Run("ffmpeg", ["-hide_banner", "-nostdin", "-n", "-i", file, "-/filter_complex", script, "-map", "[v]", "-map", "[a]", "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", "-c:a", "aac", "-b:a", "256k", dst], c);

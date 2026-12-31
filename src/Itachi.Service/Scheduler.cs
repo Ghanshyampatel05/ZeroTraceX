@@ -40,7 +40,7 @@ public static class Scheduler
             if (!File.Exists(FilePath)) return [];
             return JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(FilePath, Encoding.UTF8)) ?? [];
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             Log.Info("scheduler load failed: " + ex.Message);
             return [];
@@ -92,12 +92,18 @@ public static class Scheduler
                 foreach (var j in jobs)
                 {
                     if (!j.Enabled || j.NextRunAt > now) continue;
-                    due.Add(j);
-                    j.LastRunAt = now;
+                    var missedDaily = j.IntervalMinutes <= 0 && (now - j.NextRunAt) > TimeSpan.FromMinutes(15);
+                    var prevDue = j.NextRunAt;
                     j.NextRunAt = j.IntervalMinutes > 0
                         ? now.AddMinutes(j.IntervalMinutes)
                         : TimeSpan.TryParse(j.DailyTime, out var tod) ? NextDaily(tod, now) : now.AddDays(1);
                     dirty = true;
+                    if (missedDaily)
+                    {
+                        Log.Info($"scheduler: skipped stale daily job '{j.Name}' (missed by {(int)(now - prevDue).TotalMinutes}m), rescheduled to {j.NextRunAt:dd MMM HH:mm}");
+                        continue;
+                    }
+                    due.Add(j);
                 }
                 if (dirty) SaveUnsafe(jobs);
             }
@@ -108,6 +114,12 @@ public static class Scheduler
                 {
                     Log.Info($"scheduler: running '{job.Name}' ({job.Id})");
                     await k.Assistant.Ask(job.Prompt, "schedule", job.Speak);
+                    lock (Gate)
+                    {
+                        var jobs = LoadUnsafe();
+                        var hit = jobs.FirstOrDefault(x => x.Id == job.Id);
+                        if (hit != null) { hit.LastRunAt = DateTimeOffset.Now; SaveUnsafe(jobs); }
+                    }
                 }
                 catch (Exception ex)
                 {

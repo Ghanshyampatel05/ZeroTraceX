@@ -28,7 +28,7 @@ public sealed record Provider(string Id, string Name, string Base, string KeyPag
 /// <summary>The online AI the owner chose, used only with their key and only while they allow cloud thinking.</summary>
 public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) : IMind
 {
-    readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(35) }; readonly Dictionary<string, DateTime> _restBy = []; readonly HashSet<string> _without = [];
+    readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(75) }; readonly Dictionary<string, DateTime> _restBy = []; readonly HashSet<string> _without = [];
     public Provider Chosen => Provider.Of(settings.Get("cloud.provider", "gemini")) ?? Provider.All[0];
     public string Id => Chosen.Id;
     string Base(Provider p) => (p.Id == "custom" ? settings.Get("cloud.url", "") : p.Base).TrimEnd('/');
@@ -114,7 +114,7 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
                 if (p.Id != "anthropic" && Has("response_format")) body["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = "answer", ["schema"] = schema.DeepClone() } };
                 else msgs[0]!["content"] = msgs[0]!["content"]!.GetValue<string>() + "\n\nAnswer only with one JSON object that fits this schema, and nothing else:\n" + schema.ToJsonString();
             }
-            using var q = Ask(p, HttpMethod.Post, "/chat/completions"); q.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"); using var r = await _http.SendAsync(q, c);
+            using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(c); reqCts.CancelAfter(TimeSpan.FromSeconds(deep ? 70 : 35)); using var q = Ask(p, HttpMethod.Post, "/chat/completions"); q.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"); using var r = await _http.SendAsync(q, reqCts.Token);
             if (r.IsSuccessStatusCode)
             {
                 var d = await r.Content.ReadFromJsonAsync<JsonElement>(c); if (!d.TryGetProperty("choices", out var ch) || ch.ValueKind != JsonValueKind.Array || ch.GetArrayLength() == 0) throw new HttpRequestException($"{p.Name} sent no answer."); var u = d.TryGetProperty("usage", out var x) ? x : default;
@@ -123,7 +123,7 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
             var why = await r.Content.ReadAsStringAsync(c); var refused = (int)r.StatusCode is 400 or 422 && i < 4 ? new[] { "reasoning_effort", "response_format", "tool_choice", "max_tokens" }.FirstOrDefault(o => body.ContainsKey(o) && (why.Contains(o) || o == "response_format" && why.Contains("schema"))) : null;
             if (refused != null) { lock (_without) _without.Add($"{p.Id}/{model}/{refused}"); continue; }
             var code = (int)r.StatusCode;
-            if (code == 429) Cool(p.Id, 30);
+            if (code == 429) { var retry = 30; if (r.Headers.RetryAfter?.Delta is { } dt) retry = Math.Clamp((int)Math.Ceiling(dt.TotalSeconds), 10, 120); else if (r.Headers.RetryAfter?.Date is { } at) retry = Math.Clamp((int)Math.Ceiling((at - DateTimeOffset.UtcNow).TotalSeconds), 10, 120); Cool(p.Id, retry); }
             else if (code >= 500) Cool(p.Id, 60);
             else if (code is 401 or 402 or 403) Cool(p.Id, 600);
             throw new HttpRequestException(Explain(p, code, why));
@@ -136,7 +136,7 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
         var said = ""; try { var e = JsonDocument.Parse(body).RootElement; if (e.ValueKind == JsonValueKind.Array && e.GetArrayLength() > 0) e = e[0]; if (e.TryGetProperty("error", out var x)) said = (x.ValueKind == JsonValueKind.String ? x.GetString() : x.Str("message")) ?? ""; } catch (JsonException) { }
         said = Regex.Replace(Regex.Replace(said, @"\s+", " "), @"\b(sk|gsk|AIza)[\w\-*.]{4,}", "…").Trim(); if (said.Length > 160) said = said[..160] + "…";
         var key = code is 401 or 403 || code == 400 && said.Contains("API key", StringComparison.OrdinalIgnoreCase);
-        return key ? $"{p.Name} refused the key. Check that you copied all of it." : code switch { 402 => $"{p.Name} says there is no credit left on your account.", 404 => $"{p.Name} doesn't know that model. Choose another one.", 429 => $"{p.Name} rate limit hit (cooling down for 30s — please retry in a moment). {said}".Trim(), >= 500 => $"{p.Name} has a problem of its own right now ({code}).", >= 300 and < 400 => $"{p.Name} sent me to another address, which I don't follow.", _ => $"{p.Name} answered {code}. {said}".Trim() };
+        return key ? $"{p.Name} refused the key. Check that you copied all of it." : code switch { 402 => $"{p.Name} says there is no credit left on your account.", 404 => $"{p.Name} doesn't know that model. Choose another one.", 429 => $"{p.Name} says its limit is reached (cooling down — please retry in a moment). {said}".Trim(), >= 500 => $"{p.Name} has a problem of its own right now ({code}).", >= 300 and < 400 => $"{p.Name} sent me to another address, which I don't follow.", _ => $"{p.Name} answered {code}. {said}".Trim() };
     }
 
     /// <summary>Proves that a key works by asking for the list of models, and suggests one to start with.</summary>

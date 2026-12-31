@@ -1,3 +1,40 @@
+## v3.6 — Browser Extension Bridge (No Debug Port Needed)
+- **Local bridge (`BrowserBridge.cs`):** A `127.0.0.1`-only WebSocket server (`ws://127.0.0.1:8766/zt`, port configurable via `browser.bridge.port`) that the ZeroTraceX browser extension dials into, so a normal Chrome/Edge can be read and worked without `--remote-debugging-port`. Nothing listens beyond loopback and no browser state leaves the PC.
+- **Bridge-first routing (`Tools.cs`):** `browser_read` / `browser_act` use the extension when it is connected and fall back to CDP otherwise. Every action still goes through the same Guardian approvals and the `browser_cdp` plugin gate.
+- **Extension upgrade (`extension/`):** Renamed to "ZeroTraceX Browser Bridge" v1.0.0. `bridge.js` indexes visible elements across all frames (up to 80), never touches password fields, and reports `MISSING`/`STALE` instead of acting on a changed element — the same rules as the CDP path. `background.js` reconnects with backoff plus a 30s alarm so the MV3 service worker can sleep safely; the original page-saver button now writes to `Downloads\ZeroTraceX`.
+- **Docs:** README browser section and limits, `docs/INTEGRATIONS.md` extension instructions, `docs/upgrade/PHASE-2-BROWSER-BRIDGE.md`, and the architecture diagram.
+
+## v3.5.1 — Shell Auto-Run Safety Review Fixes
+- **Closed the `date`/`time` auto-run hole (`Shell.cs`):** Removed bare `date`/`time` from the `shell.safe` allowlist — in CMD they set the system clock when given an argument, and `shell.safe` runs without approval. Only the display-only forms `date /t` and `time /t` are auto-safe, matched whole so no argument can follow.
+- **Fixed CMD quoting (`Shell.cs`):** `cmd.exe` now receives a raw `Arguments` string (`/d /c <command>`) instead of `ArgumentList`, whose backslash-escaped quotes CMD misparses (commands like `git commit -m "fix bug"` broke). Multi-line commands in CMD mode are refused with a clear message pointing to PowerShell.
+- **Blocklist order & env-var hardening (`Shell.cs`):** Destructive-alias and `remove-item` checks now use lookaheads, so the flag and the system path are caught in either order (`rd /s /q C:\` was previously missed). System paths now also match `$env:windir`/`$env:systemroot`/`$env:programfiles` and `%windir%`/`%systemroot%`/`%programfiles%` forms.
+- **Cloud 429 message (`Cloud.cs`):** No longer hardcodes "30s" now that `Retry-After` can set a different cooldown.
+- **Tests:** Added `tests/Itachi.Tests/ShellSafetyTests.cs` covering the clock hole, chaining/substitution rejection, destructive-pattern blocking (both flag orders, env-var paths, both `iex` payload orders) and ordinary-command false positives.
+
+## v3.5 — Hardening & Reliability Fixes (6 Code Audit Fixes)
+- **Explicit Plugin Gating (`Tools.cs`):** Replaced fragile `PluginForCap` summary-string matching with an explicit `plugin` parameter on `Act(...)`, preventing false blocks on normal tasks whose titles contain words like "schedule" or "lesson".
+- **Hardened Shell Blocklist (`Shell.cs`):** Blocked both `iex ... download` and `irm/iwr/curl/wget ... | iex` payload orders, destructive aliases (`ri`, `rm`, `del`, `rd`, `rmdir`), and recursive pipeline deletion (`Get-ChildItem C:\ -Recurse | Remove-Item`).
+- **Safe `show` Tool Validation (`Tools.cs`):** Guarded `rows` array length before indexing `r[0]` / `r[1]` to prevent `IndexOutOfRangeException` on malformed model output.
+- **CDP Staleness Fingerprint (`BrowserCdp.cs`):** Added `window.__ztCdpMeta` (`tag` + `label`) and `el.isConnected` verification before `Click`/`Fill`, returning a safe `STALE` error instead of clicking a shifted DOM element.
+- **Scheduler Hardening (`Scheduler.cs`):** Caught `UnauthorizedAccessException` in `LoadUnsafe`, skipped stale missed daily jobs (>15 min late on startup) to next day, and updated `LastRunAt` after job completion.
+- **Cloud Timeout & `Retry-After` (`Cloud.cs`):** Raised HTTP ceiling to 75s with per-request timeouts (`35s` normal, `70s` deep reasoning) and honored HTTP `Retry-After` header (clamped 10–120s) on `429`.
+
+## v3.4 — Merged Phase 1 RequestAnalysis Preflight Router
+- Added `src/Itachi.Core/Cortex/RequestAnalysis.cs` and wired it into `Assistant.Ask(...)` (multi-step sequences of 2–10 steps execute directly only when every step is recognised; ambiguous or overlong requests route safely to the `Deep` path).
+- Added `tests/Itachi.Tests/RequestAnalysisTests.cs`, `docs/upgrade/PHASE-1-REQUEST-ANALYSIS.md`, and `scripts/Verify-Source.ps1`.
+- Preserved all `v3.1`–`v3.3` upgrades: Cyber/Minimal rebrand + 3D glass shader, ZeroTraceX file & `.exe` names, `Cloud.cs` `_restBy` fix, Voice/Text instant approval popup fix, and `cmd.exe` + `shell.safe` allowlist.
+
+## v3.3 — CMD + Safe Shell Auto-Run & Smooth Everyday Permissions
+- Added `cmd.exe` support alongside PowerShell in `shell_run` (`shell: "cmd" | "powershell"`).
+- Added `shell.safe` (`Risk.Reversible`) + `ShellTool.IsSafeEverydayCommand(...)` strict allowlist so single, non-chained read-only diagnostic commands (`dir`, `ipconfig`, `tasklist`, `systeminfo`, `whoami`, `git status`, `python --version`, `Get-Process`, etc.) run immediately without approval when untainted.
+- Kept Guardian approval (`shell.run`, `Confirm: true`) active for modifying, chained, or unknown commands and expanded the hard blocklist to also refuse destructive `del/rd/rmdir /s` on system/drive roots.
+- Normal everyday actions (`app_open`, `page_open` for YouTube/sites, `media`, `volume`, `window`, `scroll`, `file_open`) remain auto-allowed in default `Balanced` mode.
+
+## v3.2.2 — Approval Popup Card Fix (Voice & Text)
+- Fixed critical bug in `src/Itachi.Service/Voice/Conversation.cs:250` where `asked(id, s)` stored `ask = id` and dropped the Approval popup `Scene` without calling `k.Show(s)` — approval cards now appear immediately on screen during voice requests.
+- Updated `src/Itachi.Service/Assistant.cs:417` to call `k.Show(s)` immediately when any tool pauses for approval during text/`Deep()` turns instead of waiting for the LLM turn to finish.
+- Allowed safe, non-foreign, user-requested `browser_act` `navigate` calls through Guardian's `r.Named` rule while keeping approvals active on risky/tainted `click` and `fill` actions.
+
 ## v3.2 — ZeroTraceX File & Executable Renaming
 - Renamed repo root folder inside ZIP to `ZeroTraceX-main`, launcher to `Start ZeroTraceX.cmd`, icon to `assets/zerotracex.ico`, and root marker to `zerotracex.root`.
 - Renamed built Windows executables to `ZeroTraceX.exe`, `ZeroTraceXCore.exe`, `ZeroTraceXSpatial.exe`, `ZeroTraceXSettings.exe`, and `zerotracex-cli.exe`, updating all cross-references, mutexes, `scripts/package.ps1`, `scripts/icon.py`, and `tests/soak.ps1`.

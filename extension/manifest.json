@@ -1,9 +1,1 @@
-{
-  "manifest_version": 3,
-  "name": "Save to ITACHI",
-  "version": "0.1.0",
-  "description": "Saves the conversation or page you are looking at to a file that ITACHI can import. It runs only when you press it.",
-  "permissions": ["activeTab", "scripting", "downloads"],
-  "action": { "default_title": "Save this page to ITACHI" },
-  "background": { "service_worker": "background.js", "type": "module" }
-}
+{"manifest_version": 3, "name": "ZeroTraceX Browser Bridge", "version": "1.0.0", "description": "Lets ZeroTraceX on this PC read and work the current tab through a localhost bridge, and saves a page or conversation when you press the button. Commands only come from the assistant on this PC, and it asks you before acting.", "permissions": ["activeTab", "scripting", "downloads", "alarms"], "host_permissions": ["http://*/*", "https://*/*", "http://127.0.0.1/*"], "action": {"default_title": "Save this page to ZeroTraceX"}, "background": {"service_worker": "background.js", "type": "module"}}

@@ -14,8 +14,30 @@ public static partial class ShellTool
 {
     const int MaxChars = 6000;
 
-    [GeneratedRegex(@"(?i)(?:\bformat-volume\b|\bformat\s+[a-z]:|\bdiskpart\b|\bbcdedit\b|\bcipher\s+/w|\breg\s+delete\s+hklm|\bvssadmin\s+delete|\bwevtutil\s+cl|\btakeown\b|\bicacls\b.*/grant|\bclear-recyclebin\b|\bremove-item\b.{0,80}(?:c:\\|c:/|windows|system32|program files).*-(?:recurse|r)\b|\b(?:iex|invoke-expression)\b.{0,40}(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|curl|wget)|\bnet\s+user\b|\bstop-computer\b|\brestart-computer\b)")]
+    // System locations in literal, environment-variable and CMD-expanded form, so $env:windir or %windir% cannot slip past.
+    const string Sys = @"(?:c:\\|c:/|windows|system32|program files|\$env:(?:windir|systemroot|programfiles)|%(?:windir|systemroot|programfiles)%)";
+
+    // Lookaheads keep the destructive flag and the system path in either order: "rd /s /q C:\" is as blocked as "del C:\ /s".
+    [GeneratedRegex(@"(?is)(?:\bformat-volume\b|\bformat\s+[a-z]:|\bdiskpart\b|\bbcdedit\b|\bcipher\s+/w|\breg\s+delete\s+hklm|\bvssadmin\s+delete|\bwevtutil\s+cl|\btakeown\b|\bicacls\b.*/grant|\bclear-recyclebin\b|\b(?:del|erase|rd|rmdir|ri|rm)\b(?=.{0,120}" + Sys + @")(?=.{0,120}(?:/s\b|-(?:recurse|r|force|fo)\b))|\bremove-item\b(?=.{0,120}" + Sys + @")(?=.{0,120}-(?:recurse|r)\b)|\b(?:get-childitem|gci|dir|ls)\b.{0,120}" + Sys + @".*-(?:recurse|r)\b.{0,80}\|\s*(?:remove-item|ri|rm|del|erase|rd|rmdir)\b|\b(?:iex|invoke-expression)\b.{0,80}(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|curl|wget)|\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|curl|wget)\b.{0,120}\|\s*(?:iex|invoke-expression)\b|\bnet\s+user\b|\bstop-computer\b|\brestart-computer\b)")]
     private static partial Regex Dangerous();
+
+    // Strictly single, non-chained, read-only/diagnostic CMD or PowerShell commands that can run without an approval popup.
+    // "date" and "time" are absent on purpose: in CMD they set the system clock when given an argument.
+    [GeneratedRegex(@"(?i)^(?:dir|ls|pwd|whoami|hostname|ver|echo|ipconfig|systeminfo|tasklist|tree|where|which|git\s+(?:status|log|diff|branch|remote\s+-v)|python3?\s+--version|dotnet\s+--(?:version|info|list-sdks)|node\s+-v|npm\s+-v|get-(?:date|location|childitem|process|service|disk|volume|netipaddress|computerinfo|itemproperty|content))\b")]
+    private static partial Regex SafePrefix();
+
+    // The only clock forms allowed without approval are CMD's display-only switches, matched whole so no argument can follow.
+    [GeneratedRegex(@"(?i)^(?:date|time)\s+/t$")]
+    private static partial Regex SafeClockDisplay();
+
+    public static bool IsSafeEverydayCommand(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command) || BlockedReason(command) != null) return false;
+        var t = command.Trim();
+        if (t.IndexOfAny([';', '|', '&', '>', '<' , '`', '\r', '\n']) >= 0) return false;
+        if (t.Contains("$(")) return false;
+        return SafePrefix().IsMatch(t) || SafeClockDisplay().IsMatch(t);
+    }
 
     public static string? BlockedReason(string command)
     {
@@ -38,7 +60,7 @@ public static partial class ShellTool
 
     static string Trim(string s) => s.Length <= MaxChars ? s : s[..MaxChars] + $"\n… [truncated, {s.Length - MaxChars} more chars]";
 
-    public static async Task<Outcome> Run(string command, string? cwd = null, int timeoutSeconds = 20, CancellationToken c = default)
+    public static async Task<Outcome> Run(string command, string? cwd = null, int timeoutSeconds = 20, CancellationToken c = default, string shell = "powershell")
     {
         if (BlockedReason(command) is { } reason)
             return new(false, reason, false, new { blocked = true });
@@ -47,7 +69,10 @@ public static partial class ShellTool
             ? cwd
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var wait = Math.Clamp(timeoutSeconds, 1, 60);
-        var exe = PickShell();
+        var useCmd = string.Equals(shell, "cmd", StringComparison.OrdinalIgnoreCase);
+        if (useCmd && command.AsSpan().IndexOfAny('\r', '\n') >= 0)
+            return new(false, "CMD runs a single line only. Use shell: \"powershell\" for multi-line commands.", false);
+        var exe = useCmd ? "cmd.exe" : PickShell();
 
         var psi = new ProcessStartInfo(exe)
         {
@@ -59,12 +84,20 @@ public static partial class ShellTool
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        psi.ArgumentList.Add("-NoProfile");
-        psi.ArgumentList.Add("-NonInteractive");
-        psi.ArgumentList.Add("-ExecutionPolicy");
-        psi.ArgumentList.Add("Bypass");
-        psi.ArgumentList.Add("-Command");
-        psi.ArgumentList.Add(command);
+        if (useCmd)
+        {
+            // cmd.exe does not understand ArgumentList's backslash-escaped quotes; the command line must stay raw.
+            psi.Arguments = "/d /c " + command;
+        }
+        else
+        {
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-NonInteractive");
+            psi.ArgumentList.Add("-ExecutionPolicy");
+            psi.ArgumentList.Add("Bypass");
+            psi.ArgumentList.Add("-Command");
+            psi.ArgumentList.Add(command);
+        }
 
         using var p = new Process { StartInfo = psi };
         var stdout = new StringBuilder();

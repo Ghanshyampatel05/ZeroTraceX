@@ -105,17 +105,33 @@ public static class BrowserCdp
     const string IndexScript = """
         (() => {
           const sel = 'a,button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[contenteditable="true"]';
-          const nodes = [...document.querySelectorAll(sel)].filter(el => {
+          const ok = el => {
             const r = el.getBoundingClientRect();
             const st = getComputedStyle(el);
             return r.width > 4 && r.height > 4 && st.visibility !== 'hidden' && st.display !== 'none' && !el.disabled;
-          }).slice(0, 80);
+          };
+          const found = [];
+          const walk = (root, depth) => {
+            if (depth > 4 || found.length >= 80) return;
+            for (const el of root.querySelectorAll(sel)) { if (ok(el)) { found.push(el); if (found.length >= 80) return; } }
+            for (const el of root.querySelectorAll('*')) {
+              if (found.length >= 80) return;
+              if (el.shadowRoot) walk(el.shadowRoot, depth + 1);
+              else if (el.tagName === 'IFRAME') { try { if (el.contentDocument) walk(el.contentDocument, depth + 1); } catch (e) { } }
+            }
+          };
+          walk(document, 0);
+          const nodes = found.slice(0, 80);
           window.__ztCdpNodes = nodes;
+          window.__ztCdpMeta = nodes.map(el => ({
+            tag: el.tagName.toLowerCase(),
+            label: (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+          }));
           const out = nodes.map((el, idx) => {
             const tag = el.tagName.toLowerCase();
             const type = (el.getAttribute('type') || '').toLowerCase();
             const pw = tag === 'input' && type === 'password';
-            const label = pw ? '[password field]' : (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+            const label = pw ? '[password field]' : window.__ztCdpMeta[idx].label;
             return `[${idx + 1}] ${tag}${type ? '(' + type + ')' : ''}${pw ? ' [PASSWORD]' : ''} ${label}`;
           });
           return `TITLE: ${document.title}\nURL: ${location.href}\nELEMENTS (${out.length}):\n` + out.join('\n');
@@ -145,9 +161,10 @@ public static class BrowserCdp
         try
         {
             var tab = await Pick(port, tabId, c);
-            var js = $"(() => {{ const el = (window.__ztCdpNodes || [])[{index - 1}]; if (!el) return 'MISSING'; if (el.tagName === 'INPUT' && (el.type||'').toLowerCase() === 'password') return 'PASSWORD'; el.scrollIntoView({{block:'center'}}); el.click(); return 'OK:' + (el.innerText || el.getAttribute('aria-label') || el.tagName).toString().slice(0,60); }})()";
+            var js = $"(() => {{ const el = (window.__ztCdpNodes || [])[{index - 1}]; const m = (window.__ztCdpMeta || [])[{index - 1}]; if (!el || !el.isConnected) return 'MISSING'; const curLbl = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || '').replace(/\\s+/g, ' ').trim().slice(0, 60); if (m && (el.tagName.toLowerCase() !== m.tag || (m.label && curLbl !== m.label))) return 'STALE'; if (el.tagName === 'INPUT' && (el.type||'').toLowerCase() === 'password') return 'PASSWORD'; el.scrollIntoView({{block:'center'}}); el.click(); return 'OK:' + (curLbl || el.tagName).slice(0,60); }})()";
             var res = await Eval(tab, js, c);
             if (res == "MISSING") return new(false, $"Element [{index}] is no longer present. Call browser_read again first.");
+            if (res == "STALE") return new(false, $"Element [{index}] changed since browser_read (page DOM updated). Call browser_read again before clicking.");
             if (res == "PASSWORD") return new(false, "That's a password field; please handle it yourself.");
             return new(res.StartsWith("OK:"), res.StartsWith("OK:") ? $"Clicked [{index}] {res[3..].Trim()}." : res, res.StartsWith("OK:"), new { tab = tab.Id, index });
         }
@@ -165,7 +182,9 @@ public static class BrowserCdp
             var js = $$"""
                 (() => {
                   const el = (window.__ztCdpNodes || [])[{{index - 1}}];
-                  if (!el) return 'MISSING';
+                  const m = (window.__ztCdpMeta || [])[{{index - 1}}];
+                  if (!el || !el.isConnected) return 'MISSING';
+                  if (m && el.tagName.toLowerCase() !== m.tag) return 'STALE';
                   if (el.tagName === 'INPUT' && (el.type||'').toLowerCase() === 'password') return 'PASSWORD';
                   el.scrollIntoView({block:'center'});
                   el.focus();
@@ -189,6 +208,7 @@ public static class BrowserCdp
                 """;
             var res = await Eval(tab, js, c);
             if (res == "MISSING") return new(false, $"Element [{index}] is no longer present. Call browser_read again first.");
+            if (res == "STALE") return new(false, $"Element [{index}] changed since browser_read (page DOM updated). Call browser_read again first.");
             if (res == "PASSWORD") return new(false, "That's a password field; please type it yourself.");
             return new(res == "OK", res == "OK" ? (submit ? $"Filled [{index}] and submitted." : $"Filled [{index}].") : res, res == "OK", new { tab = tab.Id, index, submit });
         }

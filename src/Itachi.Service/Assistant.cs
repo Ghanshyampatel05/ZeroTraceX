@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Itachi.Core;
+using Itachi.Core.Cortex;
 using Itachi.Core.Guardian;
 using Itachi.Core.Mind;
 using Itachi.Core.Planning;
@@ -33,7 +34,9 @@ public sealed partial class Assistant(Kernel k)
         var said = via != "screen"; if (said) k.Db.Exec("INSERT INTO turns(at,who,text,lang,session) VALUES($now,'owner',$text,$lang,$via)", new { now = k.Clock.Now, text, lang, via });
         // With the explainer open, "next tab" or a tab's name means that window.
         if (said && k.Explainer.Wanted(text) is { } at && k.Voice != null) { k.Explainer.Point(at.Tab, at.Card); _ = k.Voice.Tour(at, lang); return new("", null, lang, "guide", Ms: w.Elapsed.TotalMilliseconds); }
-        var i = k.Workflows.Read(text); var many = i == null ? Router.Several(text) : null; i ??= many == null ? Router.Read(text) : null; Reply r;
+        var workflow = k.Workflows.Read(text); var analysis = RequestAnalysis.Analyze(text, workflow != null);
+        var i = workflow ?? (analysis.Path == RequestPath.Direct ? analysis.Intent : null);
+        var many = analysis.Path == RequestPath.Sequence ? analysis.Steps?.ToArray() : null; Reply r;
         // A bare yes or no is an answer only while a question is on screen; otherwise it belongs to the conversation.
         if (i == null && k.Guardian.Pending().Count > 0) { var t = text.Trim().TrimEnd('.', '!', '।').ToLowerInvariant(); if (Regex.IsMatch(t, @"^(yes|yeah|yep|yes please|go ahead|do it|haan|ha|ji|haan ji|kar do|ठीक है|हाँ|हां|जी|कर दो)$")) i = new("approve", lang, []); else if (Regex.IsMatch(t, @"^(no|nope|don't|do not|no thanks|nahi|nahin|mat karo|rehne do|नहीं|मत करो|रहने दो)$")) i = new("decline", lang, []); }
         // Stopping must never wait its turn.
@@ -414,7 +417,7 @@ public sealed partial class Assistant(Kernel k)
         if (!k.Cortex.Available()) return new(L(lang, "That needs my thinking model, and none is available right now. You can set one up in settings, under AI. Direct commands still work.", "Iske liye thinking model chahiye, jo abhi available nahi hai. Seedhe commands chalenge.", "इसके लिए सोचने वाला मॉडल चाहिए, जो अभी उपलब्ध नहीं है।"), null, lang);
         if (Regex.IsMatch(text, @"\b(research|deep dive|investigate)\b", RegexOptions.IgnoreCase) && NeedsDepth(text + " research")) return await Research.Topic(k, text, lang, c);
         var deep = Mangekyo || NeedsDepth(text); var run = new Run { Words = text }; run.Seen(text); if (deep) k.Core("deep", "Thinking it through"); var opened = deep; string? ask = null; Scene? shown = null;
-        var did = new List<string>(); var head = Title(text.Length > 64 ? text[..62].TrimEnd() + "…" : text); var tools = Tools.For(k, this, text, lang, run, (id, s) => { ask = id; shown = s; }, s => shown = s); var talk = Talk(); talk.Add(("user", Context(text, lang) + text));
+        var did = new List<string>(); var head = Title(text.Length > 64 ? text[..62].TrimEnd() + "…" : text); var tools = Tools.For(k, this, text, lang, run, (id, s) => { ask = id; shown = s; k.Show(s); }, s => shown = s); var talk = Talk(); talk.Add(("user", Context(text, lang) + text));
         Task<Thought> Think(bool must = false) => k.Cortex.Think(Persona(lang, deep), talk, must ? [.. tools, None] : tools, deep, run.Private, n =>
         {
             var d = Tools.Doing(n); if (!opened) { opened = true; k.Core("open", d); } else k.Core("step", d); if (did.Count == 0 || did[^1] != d) did.Add(d); if (did.Count > 1) k.Steps(head, did, did.Count - 1);

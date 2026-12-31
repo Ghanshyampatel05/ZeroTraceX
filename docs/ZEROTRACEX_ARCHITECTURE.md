@@ -21,7 +21,8 @@ flowchart TD
 
     Guardian --> Hands["Itachi.Hands (Win32 SendInput / Clipboard Paste / UIA / OCR)"]
     Guardian --> Shell["ShellTool (PowerShell + Blocklist + 20s Timeout)"]
-    Guardian --> CDP["BrowserCdp (127.0.0.1:9222 + 15s Timeout)"]
+    Guardian --> Bridge["BrowserBridge (Extension via ws://127.0.0.1:8766)"]
+    Guardian --> CDP["BrowserCdp (Fallback: 127.0.0.1:9222 + 15s Timeout)"]
     Guardian --> Vision["VisionClick (Screenshot LLM Fallback)"]
     Guardian --> Power["PowerModules (Backup, DocReader, ProjectInspector, Health, NotifyLog)"]
     Guardian --> Learn["SkillLibrary / Scheduler / Tutor"]
@@ -29,7 +30,7 @@ flowchart TD
 
 ## Solution Layout (`src/`)
 - **`Itachi.Core`**: Guardian permission engine, `SafetyLedger` (observation versioning & reconciliation), SQLite/DPAPI encrypted secrets, `Intents`.
-- **`Itachi.Service`**: AI routing (`Cloud.cs`, `Brain.cs`), `Assistant.cs`, `Tools.cs`, `Shell.cs`, `BrowserCdp.cs`, `VisionClick.cs`, `SkillLibrary.cs`, `Scheduler.cs`, `Tutor.cs`, `PowerModules.cs`, `Voice/`.
+- **`Itachi.Service`**: AI routing (`Cloud.cs`, `Brain.cs`), `Assistant.cs`, `Tools.cs`, `Shell.cs`, `BrowserBridge.cs`, `BrowserCdp.cs`, `VisionClick.cs`, `SkillLibrary.cs`, `Scheduler.cs`, `Tutor.cs`, `PowerModules.cs`, `Voice/`.
 - **`Itachi.Hands`**: Win32 `SendInput`, thread-safe Win32 Clipboard paste, `try/finally` key releases, UI Automation, OCR, window capture.
 - **`Itachi.Spatial`**: DirectX spatial HUD (`Fx.hlsl`, `Hud.cs`, `Engine.cs`).
 - **`Itachi.Control`**: Settings UI (`ItachiSettings.exe`).
