@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(winget *)",
+      "Bash(where *)",
+      "Bash(dotnet *)",
+      "Bash(dir *)",
+      "Bash(set *)",
+      "Bash(p *)",
+      "Bash(do *)",
+      "Bash(get-childitem *)",
+      "Bash(foreach-object *)",
+      "Bash($hits *)",
+      "Bash($hits)",
+      "Bash(select-object *)",
+      "Read(//C:/Users/jnvmc/Downloads/**)"
+    ]
+  },
+  "$version": 4
+}
